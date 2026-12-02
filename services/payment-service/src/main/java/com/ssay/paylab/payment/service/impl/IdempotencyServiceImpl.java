@@ -1,10 +1,5 @@
 package com.ssay.paylab.payment.service.impl;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.MapperFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.ssay.paylab.payment.exception.IdempotencyKeyReusedException;
 import com.ssay.paylab.payment.exception.IdempotencyLockLostException;
 import com.ssay.paylab.payment.exception.IdempotencyRequestInProgressException;
@@ -18,6 +13,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.MapperFeature;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -43,13 +42,13 @@ public class IdempotencyServiceImpl implements IdempotencyService {
 
     private final IdempotencyRepository repository;
     private final TransactionTemplate transaction;
-    private final ObjectMapper objectMapper;
-    private final ObjectMapper canonicalMapper;
+    private final JsonMapper objectMapper;
+    private final JsonMapper canonicalMapper;
     private final Clock clock;
     private final Duration lockTtl;
 
     public IdempotencyServiceImpl(IdempotencyRepository repository, PlatformTransactionManager transactionManager,
-                                  ObjectMapper objectMapper, Clock clock,
+                                  JsonMapper objectMapper, Clock clock,
                                   @Value("${paylab.idempotency.lock-ttl:PT30S}") Duration lockTtl) {
         this.repository = repository;
         this.transaction = new TransactionTemplate(transactionManager);
@@ -109,7 +108,7 @@ public class IdempotencyServiceImpl implements IdempotencyService {
         try {
             byte[] canonical = canonicalMapper.writeValueAsBytes(request);
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(canonical));
-        } catch (JsonProcessingException | NoSuchAlgorithmException e) {
+        } catch (JacksonException | NoSuchAlgorithmException e) {
             throw new IllegalStateException("Cannot fingerprint request", e);
         }
     }
@@ -117,7 +116,7 @@ public class IdempotencyServiceImpl implements IdempotencyService {
     private String toJson(Object value) {
         try {
             return objectMapper.writeValueAsString(value);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Cannot serialize idempotent response", e);
         }
     }
@@ -125,7 +124,7 @@ public class IdempotencyServiceImpl implements IdempotencyService {
     private <T> T fromJson(String json, Class<T> type) {
         try {
             return objectMapper.readValue(json.getBytes(StandardCharsets.UTF_8), type);
-        } catch (java.io.IOException e) {
+        } catch (JacksonException e) {
             throw new IllegalStateException("Cannot read stored idempotent response", e);
         }
     }

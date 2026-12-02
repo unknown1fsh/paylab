@@ -6,13 +6,13 @@ import com.ssay.paylab.testsupport.PostgresContainerConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.client.EntityExchangeResult;
+import org.springframework.test.web.servlet.client.RestTestClient;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.util.UUID;
@@ -29,13 +29,14 @@ import static org.mockito.Mockito.doAnswer;
  * A stalled execution whose lock expired must not produce a second payment: the request that takes
  * over wins, and the stalled one is fenced out by the lock token and rolls back its insert.
  */
+@AutoConfigureRestTestClient
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "paylab.idempotency.lock-ttl=PT1S")
 @Import(PostgresContainerConfig.class)
 class IdempotencyLockFencingIntegrationTest {
 
     @Autowired
-    private TestRestTemplate http;
+    private RestTestClient http;
 
     @Autowired
     private JdbcClient jdbc;
@@ -80,13 +81,16 @@ class IdempotencyLockFencingIntegrationTest {
     }
 
     private ResponseEntity<String> post(String key, String orderRef) {
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set(PaymentController.IDEMPOTENCY_KEY, key);
         String json = """
                 {"merchantOrderRef":"%s","currency":"TRY","lines":[
                   {"lineRef":"L1","sellerId":"S1","amountMinor":1000,"commissionCategory":"BOOKS"}]}
                 """.formatted(orderRef);
-        return http.postForEntity("/api/v1/payments", new HttpEntity<>(json, headers), String.class);
+        EntityExchangeResult<String> result = http.post().uri("/api/v1/payments")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header(PaymentController.IDEMPOTENCY_KEY, key)
+                .body(json)
+                .exchange()
+                .returnResult(String.class);
+        return ResponseEntity.status(result.getStatus()).headers(result.getResponseHeaders()).body(result.getResponseBody());
     }
 }

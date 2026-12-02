@@ -17,6 +17,10 @@ reconciliation and the chargeback lifecycle.
 | 2 | vault-service: envelope encryption, key rotation | next |
 | 3–14 | acquirers + routing, outbox/Kafka, ledger, installments, payouts, chargebacks, reconciliation, webhooks, observability, k6 lab, console, docs | planned |
 
+Stack: Java 21 · Spring Boot 4.2 (Framework 7.1, Jackson 3) · PostgreSQL 16 · Flyway · Kafka 4 · Testcontainers 2 ·
+ArchUnit · JaCoCo · Prometheus / Grafana / Jaeger. Boot 4 instead of the briefed 3.x because the 3.5 tree failed
+the CVE gate: see [ADR 0001](docs/adr/0001-spring-boot-4.md).
+
 The approved programme plan (both this repo and the separate PayLab Ops Assistant) is in
 [`docs/superpowers/specs/2026-12-02-paylab-program-plan.md`](docs/superpowers/specs/2026-12-02-paylab-program-plan.md).
 
@@ -179,7 +183,7 @@ platform/   paylab-money · paylab-contracts · paylab-web · paylab-test-suppor
 services/   payment · vault · acquirer-sim · ledger · payout · recon · notification · admin-bff
 infra/      docker/ · postgres/ · prometheus/ · grafana/
 scripts/    compose-health.sh
-docs/       superpowers/specs/ (approved plan); adr/, runbooks/, perf/ arrive with their phases
+docs/       superpowers/specs/ (approved plan) · adr/ · runbooks/ and perf/ arrive with their phases
 ```
 
 Package convention in every service (`com.ssay.paylab.<service>`):

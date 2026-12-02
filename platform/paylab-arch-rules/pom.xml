@@ -22,7 +22,7 @@
         <!-- Test fixtures deliberately violate the rules to prove they fire. -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-web</artifactId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>

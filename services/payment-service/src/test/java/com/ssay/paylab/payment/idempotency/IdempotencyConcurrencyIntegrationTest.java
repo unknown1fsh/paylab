@@ -7,13 +7,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpEntity;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.web.servlet.client.EntityExchangeResult;
+import org.springframework.test.web.servlet.client.RestTestClient;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 import java.util.ArrayList;
@@ -36,12 +36,13 @@ import static org.mockito.Mockito.reset;
  * F2 — same Idempotency-Key, concurrent requests: one execution, the others get 409,
  * a replay returns the stored response. Real HTTP, real PostgreSQL.
  */
+@AutoConfigureRestTestClient
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(PostgresContainerConfig.class)
 class IdempotencyConcurrencyIntegrationTest {
 
     @Autowired
-    private TestRestTemplate http;
+    private RestTestClient http;
 
     @Autowired
     private JdbcClient jdbc;
@@ -85,7 +86,7 @@ class IdempotencyConcurrencyIntegrationTest {
         release.countDown();
         ResponseEntity<String> first = original.get(30, TimeUnit.SECONDS);
         assertThat(first.getStatusCode().value()).isEqualTo(201);
-        assertThat(first.getHeaders().containsKey(PaymentController.IDEMPOTENT_REPLAYED)).isFalse();
+        assertThat(first.getHeaders().containsHeader(PaymentController.IDEMPOTENT_REPLAYED)).isFalse();
 
         ResponseEntity<String> replay = post(key, body(orderRef));
         assertThat(replay.getStatusCode().value()).isEqualTo(201);
@@ -161,7 +162,7 @@ class IdempotencyConcurrencyIntegrationTest {
 
         ResponseEntity<String> retry = post(key, body(orderRef));
         assertThat(retry.getStatusCode().value()).isEqualTo(201);
-        assertThat(retry.getHeaders().containsKey(PaymentController.IDEMPOTENT_REPLAYED)).isFalse();
+        assertThat(retry.getHeaders().containsHeader(PaymentController.IDEMPOTENT_REPLAYED)).isFalse();
         assertThat(paymentsFor(orderRef)).isEqualTo(1);
     }
 
@@ -181,10 +182,13 @@ class IdempotencyConcurrencyIntegrationTest {
     }
 
     private ResponseEntity<String> post(String key, String json) {
-        HttpHeaders headers = new HttpHeaders();
-        headers.setContentType(MediaType.APPLICATION_JSON);
-        headers.set(PaymentController.IDEMPOTENCY_KEY, key);
-        return http.postForEntity("/api/v1/payments", new HttpEntity<>(json, headers), String.class);
+        EntityExchangeResult<String> result = http.post().uri("/api/v1/payments")
+                .contentType(MediaType.APPLICATION_JSON)
+                .header(PaymentController.IDEMPOTENCY_KEY, key)
+                .body(json)
+                .exchange()
+                .returnResult(String.class);
+        return ResponseEntity.status(result.getStatus()).headers(result.getResponseHeaders()).body(result.getResponseBody());
     }
 
     private static String body(String orderRef) {

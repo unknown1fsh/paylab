@@ -7,7 +7,7 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>3.5.16</version>
+        <version>4.2.0</version>
         <relativePath/>
     </parent>
 
@@ -39,7 +39,7 @@
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <mapstruct.version>1.6.3</mapstruct.version>
         <archunit.version>1.4.1</archunit.version>
-        <json-schema-validator.version>1.5.9</json-schema-validator.version>
+        <json-schema-validator.version>3.0.9</json-schema-validator.version>
         <jacoco.version>0.8.13</jacoco.version>
         <!-- Line-coverage gate on domain + service packages (non-negotiable §6). Override with -Dcoverage.minimum=... -->
         <coverage.minimum>0.80</coverage.minimum>

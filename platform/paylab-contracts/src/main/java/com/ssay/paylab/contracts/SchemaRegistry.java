@@ -1,11 +1,10 @@
 package com.ssay.paylab.contracts;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.networknt.schema.JsonSchema;
-import com.networknt.schema.JsonSchemaFactory;
-import com.networknt.schema.SchemaValidatorsConfig;
-import com.networknt.schema.SpecVersion;
-import com.networknt.schema.ValidationMessage;
+import com.networknt.schema.Error;
+import com.networknt.schema.Schema;
+import com.networknt.schema.SchemaRegistryConfig;
+import com.networknt.schema.SpecificationVersion;
+import tools.jackson.databind.JsonNode;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -13,7 +12,6 @@ import java.io.UncheckedIOException;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -22,19 +20,20 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class SchemaRegistry {
 
-    private final JsonSchemaFactory factory = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012);
-    private final SchemaValidatorsConfig config = SchemaValidatorsConfig.builder().formatAssertionsEnabled(true).build();
-    private final Map<ContractId, JsonSchema> cache = new ConcurrentHashMap<>();
+    private final com.networknt.schema.SchemaRegistry registry = com.networknt.schema.SchemaRegistry.withDefaultDialect(
+            SpecificationVersion.DRAFT_2020_12,
+            builder -> builder.schemaRegistryConfig(SchemaRegistryConfig.builder().formatAssertionsEnabled(true).build()));
+    private final Map<ContractId, Schema> cache = new ConcurrentHashMap<>();
 
-    public JsonSchema schema(ContractId id) {
+    public Schema schema(ContractId id) {
         return cache.computeIfAbsent(id, this::load);
     }
 
     /** Returns the violations, sorted for stable output; empty when the document is valid. */
     public List<String> violations(ContractId id, JsonNode document) {
-        Set<ValidationMessage> messages = schema(id).validate(document);
-        return messages.stream()
-                .map(ValidationMessage::getMessage)
+        List<Error> errors = schema(id).validate(document);
+        return errors.stream()
+                .map(e -> e.getInstanceLocation() + ": " + e.getMessage())
                 .sorted(Comparator.naturalOrder())
                 .toList();
     }
@@ -46,13 +45,13 @@ public final class SchemaRegistry {
         }
     }
 
-    private JsonSchema load(ContractId id) {
+    private Schema load(ContractId id) {
         String location = id.classpathLocation();
         try (InputStream in = SchemaRegistry.class.getClassLoader().getResourceAsStream(location)) {
             if (in == null) {
                 throw new IllegalArgumentException("Unknown contract: " + location);
             }
-            return factory.getSchema(in, config);
+            return registry.getSchema(in);
         } catch (IOException e) {
             throw new UncheckedIOException("Cannot read contract " + location, e);
         }

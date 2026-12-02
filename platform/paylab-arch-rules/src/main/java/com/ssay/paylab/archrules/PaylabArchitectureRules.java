@@ -36,7 +36,7 @@ public final class PaylabArchitectureRules {
             .that().resideInAPackage("..domain..")
             .should().dependOnClassesThat().resideInAnyPackage(
                     "org.springframework..", "jakarta.persistence..", "jakarta.servlet..",
-                    "com.fasterxml.jackson..", "org.hibernate..")
+                    "com.fasterxml.jackson..", "tools.jackson..", "org.hibernate..")
             .allowEmptyShould(true)
             .because("business rules must be testable without a framework");
 
