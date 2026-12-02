@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:paylab:contract:envelope:v1",
+  "title": "PayLab event envelope v1",
+  "description": "Every message on a PayLab topic is wrapped in this envelope. The Kafka key equals aggregateId.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["eventId", "eventType", "schemaVersion", "aggregateType", "aggregateId", "occurredAt", "producer", "payload"],
+  "properties": {
+    "eventId": { "type": "string", "format": "uuid", "description": "Globally unique; consumers deduplicate on it." },
+    "eventType": { "type": "string", "pattern": "^[a-z]+(\\.[a-z_]+)+$", "description": "e.g. payment.captured" },
+    "schemaVersion": { "type": "integer", "minimum": 1 },
+    "aggregateType": { "type": "string", "minLength": 1 },
+    "aggregateId": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "occurredAt": { "type": "string", "format": "date-time" },
+    "producer": { "type": "string", "minLength": 1 },
+    "correlationId": { "type": "string", "maxLength": 64 },
+    "causationId": { "type": "string", "maxLength": 64 },
+    "payload": { "type": "object" }
+  }
+}

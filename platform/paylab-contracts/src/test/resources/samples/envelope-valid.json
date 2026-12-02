@@ -1,0 +1,11 @@
+{
+  "eventId": "6f1c2a8e-4b0e-4f7a-9a51-2f3d3b1f9c10",
+  "eventType": "payment.captured",
+  "schemaVersion": 1,
+  "aggregateType": "Payment",
+  "aggregateId": "pay_01HZX3",
+  "occurredAt": "2026-12-02T10:15:30Z",
+  "producer": "payment-service",
+  "correlationId": "c-123",
+  "payload": {}
+}

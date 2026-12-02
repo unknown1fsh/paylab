@@ -1,0 +1,279 @@
+# PayLab local stack.  One command:  cp .env.example .env && docker compose up -d --build --wait
+#
+# Networks
+#   internal    every service and shared infrastructure
+#   vault-edge  the only path to vault-service (payment-service and Prometheus)
+#   vault-data  vault-service <-> its own PostgreSQL; no other container, no outbound access
+#   ops         read-only surface for PayLab Ops Assistant (admin-bff, PostgreSQL, Prometheus);
+#               fixed name so the assistant's compose can join it as an external network
+
+name: paylab
+
+x-service: &service
+  build:
+    context: .
+    dockerfile: infra/docker/service.Dockerfile
+  restart: unless-stopped
+  mem_limit: 512m
+  networks: [internal]
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  # ---------------------------------------------------------------- infrastructure
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      # The entrypoint stops its temporary init server with pg_ctl (default 60 s). On slow Docker
+      # Desktop disks the shutdown checkpoint can exceed that and abort first-time initialisation.
+      PGCTLTIMEOUT: "600"
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?set in .env}
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?set in .env}
+      ACQUIRER_DB_PASSWORD: ${ACQUIRER_DB_PASSWORD:?set in .env}
+      LEDGER_DB_PASSWORD: ${LEDGER_DB_PASSWORD:?set in .env}
+      PAYOUT_DB_PASSWORD: ${PAYOUT_DB_PASSWORD:?set in .env}
+      RECON_DB_PASSWORD: ${RECON_DB_PASSWORD:?set in .env}
+      NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?set in .env}
+      ADMIN_DB_PASSWORD: ${ADMIN_DB_PASSWORD:?set in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+    ports: ["127.0.0.1:15432:5432"]
+    healthcheck:
+      # TCP + the last database the init script creates: the entrypoint's temporary init server
+      # listens on the Unix socket only, so a socket check would report "ready" mid-initialisation.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d admin_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 300s
+    networks: [internal, ops]
+
+  vault-postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: vault_svc
+      PGCTLTIMEOUT: "600"
+      POSTGRES_DB: vault_db
+      POSTGRES_PASSWORD: ${VAULT_DB_PASSWORD:?set in .env}
+    volumes:
+      - vault-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U vault_svc -d vault_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 300s
+    networks: [vault-data]
+
+  kafka:
+    image: apache/kafka:4.3.2
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      # Topics (with retry topics and DLTs) are declared in code, never auto-created by a typo.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: -Xmx512m -Xms512m
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+      start_period: 20s
+    networks: [internal]
+
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+      - --web.enable-lifecycle
+    volumes:
+      - ./infra/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports: ["127.0.0.1:9090:9090"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/-/healthy >/dev/null"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks: [internal, vault-edge, ops]
+
+  grafana:
+    image: grafana/grafana:13.0.14
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set in .env}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/etc/grafana/dashboards:ro
+    # Grafana is stateless by design: datasources and dashboards are provisioned from the repo and UI
+    # edits are disabled, so its internal SQLite lives in memory (fast start, nothing to drift).
+    tmpfs:
+      - /var/lib/grafana:uid=472,gid=0,mode=0770
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health >/dev/null"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 60s
+    networks: [internal]
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    restart: unless-stopped
+    ports: ["127.0.0.1:16686:16686"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:13133/status >/dev/null"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks: [internal]
+
+  # ---------------------------------------------------------------- services
+  payment-service:
+    <<: *service
+    build:
+      context: .
+      dockerfile: infra/docker/service.Dockerfile
+      args: { MODULE: payment-service }
+    image: paylab/payment-service:dev
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/payment_db
+      DB_USERNAME: payment_svc
+      DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?set in .env}
+    ports: ["127.0.0.1:8081:8080"]
+    networks: [internal, vault-edge]
+
+  vault-service:
+    <<: *service
+    build:
+      context: .
+      dockerfile: infra/docker/service.Dockerfile
+      args: { MODULE: vault-service }
+    image: paylab/vault-service:dev
+    environment:
+      DB_URL: jdbc:postgresql://vault-postgres:5432/vault_db
+      DB_USERNAME: vault_svc
+      DB_PASSWORD: ${VAULT_DB_PASSWORD:?set in .env}
+    depends_on:
+      vault-postgres:
+        condition: service_healthy
+    # No host port and not on `internal`: only payment-service and Prometheus can reach it.
+    networks: [vault-edge, vault-data]
+
+  acquirer-sim:
+    <<: *service
+    build:
+      context: .
+      dockerfile: infra/docker/service.Dockerfile
+      args: { MODULE: acquirer-sim }
+    image: paylab/acquirer-sim:dev
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/acquirer_db
+      DB_USERNAME: acquirer_svc
+      DB_PASSWORD: ${ACQUIRER_DB_PASSWORD:?set in .env}
+    ports: ["127.0.0.1:8083:8080"]
+
+  ledger-service:
+    <<: *service
+    build:
+      context: .
+      dockerfile: infra/docker/service.Dockerfile
+      args: { MODULE: ledger-service }
+    image: paylab/ledger-service:dev
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/ledger_db
+      DB_USERNAME: ledger_svc
+      DB_PASSWORD: ${LEDGER_DB_PASSWORD:?set in .env}
+    ports: ["127.0.0.1:8084:8080"]
+
+  payout-service:
+    <<: *service
+    build:
+      context: .
+      dockerfile: infra/docker/service.Dockerfile
+      args: { MODULE: payout-service }
+    image: paylab/payout-service:dev
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/payout_db
+      DB_USERNAME: payout_svc
+      DB_PASSWORD: ${PAYOUT_DB_PASSWORD:?set in .env}
+    ports: ["127.0.0.1:8085:8080"]
+
+  recon-service:
+    <<: *service
+    build:
+      context: .
+      dockerfile: infra/docker/service.Dockerfile
+      args: { MODULE: recon-service }
+    image: paylab/recon-service:dev
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/recon_db
+      DB_USERNAME: recon_svc
+      DB_PASSWORD: ${RECON_DB_PASSWORD:?set in .env}
+    ports: ["127.0.0.1:8086:8080"]
+
+  notification-service:
+    <<: *service
+    build:
+      context: .
+      dockerfile: infra/docker/service.Dockerfile
+      args: { MODULE: notification-service }
+    image: paylab/notification-service:dev
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/notification_db
+      DB_USERNAME: notification_svc
+      DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?set in .env}
+    ports: ["127.0.0.1:8087:8080"]
+
+  admin-bff:
+    <<: *service
+    build:
+      context: .
+      dockerfile: infra/docker/service.Dockerfile
+      args: { MODULE: admin-bff }
+    image: paylab/admin-bff:dev
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/admin_db
+      DB_USERNAME: adminbff_svc
+      DB_PASSWORD: ${ADMIN_DB_PASSWORD:?set in .env}
+    ports: ["127.0.0.1:8088:8080"]
+    networks: [internal, ops]
+
+networks:
+  internal: {}
+  vault-edge: {}
+  vault-data:
+    internal: true
+  ops:
+    name: paylab-ops
+
+volumes:
+  postgres-data: {}
+  vault-postgres-data: {}
+  kafka-data: {}
+  prometheus-data: {}
