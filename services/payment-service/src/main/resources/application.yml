@@ -9,6 +9,10 @@ spring:
       maximum-pool-size: ${DB_POOL_SIZE:10}
   flyway:
     enabled: true
+  jackson:
+    deserialization:
+      # Money is integer minor units: 100.5 must be rejected, never silently truncated to 100.
+      accept-float-as-int: false
   threads:
     virtual:
       enabled: true
@@ -35,3 +39,8 @@ logging:
   structured:
     format:
       console: ecs
+
+paylab:
+  idempotency:
+    # How long a claimed Idempotency-Key stays locked before a crashed execution can be taken over.
+    lock-ttl: PT30S

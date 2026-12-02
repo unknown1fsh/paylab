@@ -19,6 +19,7 @@
     <description>Marketplace payment orchestration and settlement engine</description>
 
     <modules>
+        <module>platform/paylab-money</module>
         <module>platform/paylab-contracts</module>
         <module>platform/paylab-web</module>
         <module>platform/paylab-test-support</module>
@@ -42,6 +43,7 @@
         <jacoco.version>0.8.13</jacoco.version>
         <!-- Line-coverage gate on domain + service packages (non-negotiable §6). Override with -Dcoverage.minimum=... -->
         <coverage.minimum>0.80</coverage.minimum>
+        <skipTests>false</skipTests>
     </properties>
 
     <dependencyManagement>
@@ -143,6 +145,8 @@
                         <goals><goal>check</goal></goals>
                         <configuration>
                             <haltOnFailure>true</haltOnFailure>
+                            <!-- Without tests there is no coverage to judge; CI always runs them. -->
+                            <skip>${skipTests}</skip>
                             <rules>
                                 <rule>
                                     <element>PACKAGE</element>

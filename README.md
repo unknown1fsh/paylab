@@ -12,9 +12,10 @@ reconciliation and the chargeback lifecycle.
 
 | Phase | Scope | State |
 |---|---|---|
-| 0 | Repo skeleton, Maven modules, contracts module, compose, CI, ArchUnit baseline | ✅ done locally; CI runs on first push |
-| 1 | payment-service core: basket, state machine, idempotency, Money + rounding | next |
-| 2–14 | Vault, acquirers + routing, outbox/Kafka, ledger, installments, payouts, chargebacks, reconciliation, webhooks, observability, k6 lab, console, docs | planned |
+| 0 | Repo skeleton, Maven modules, contracts module, compose, CI, ArchUnit baseline | ✅ done |
+| 1 | payment-service core: basket, state machine, idempotency, Money + rounding | ✅ done (F2) |
+| 2 | vault-service: envelope encryption, key rotation | next |
+| 3–14 | acquirers + routing, outbox/Kafka, ledger, installments, payouts, chargebacks, reconciliation, webhooks, observability, k6 lab, console, docs | planned |
 
 The approved programme plan (both this repo and the separate PayLab Ops Assistant) is in
 [`docs/superpowers/specs/2026-12-02-paylab-program-plan.md`](docs/superpowers/specs/2026-12-02-paylab-program-plan.md).
@@ -93,10 +94,88 @@ Build and test without Docker images (Testcontainers still needs a Docker daemon
 | Container images are multi-stage and run as a non-root user | `infra/docker/service.Dockerfile` |
 | Dependencies scanned for CVEs (CVSS ≥ 7 fails) | `.github/workflows/dependency-check.yml` (needs the `NVD_API_KEY` secret) |
 
+## Payments API (Phase 1)
+
+Amounts are integers in minor units (kuruş). Decimals are rejected, never truncated.
+
+```bash
+curl -i -X POST http://127.0.0.1:8081/api/v1/payments   -H 'Content-Type: application/json' -H 'Idempotency-Key: order-1-attempt-1'   -d '{"merchantOrderRef":"order-1","currency":"TRY","lines":[
+        {"lineRef":"L1","sellerId":"S1","amountMinor":60000,"commissionCategory":"ELECTRONICS"},
+        {"lineRef":"L2","sellerId":"S2","amountMinor":30000,"commissionCategory":"FASHION"},
+        {"lineRef":"L3","sellerId":"S3","amountMinor":10000,"commissionCategory":"BOOKS"}]}'
+# 201 Created, Location: /api/v1/payments/pay_…   — then:
+curl http://127.0.0.1:8081/api/v1/payments/pay_…
+```
+
+### Idempotency-Key semantics
+
+| Situation | Response |
+|---|---|
+| First request with a key | executes; `201` |
+| Same key while the first is still running | `409 IDEMPOTENCY_REQUEST_IN_PROGRESS`, nothing executed |
+| Same key after completion | the **stored** response, same status and body, header `Idempotent-Replayed: true` |
+| Same key, different body | `422 IDEMPOTENCY_KEY_REUSED`, nothing executed |
+| Execution fails (e.g. database error) | `500`; the key is released so the client may retry with it |
+| Basket breaks a business rule | `422 INVALID_BASKET`; the key is not consumed |
+| Execution stalls past the lock TTL and another request takes over | the takeover wins; the stalled one gets `409 IDEMPOTENCY_LOCK_LOST` and its write rolls back |
+
+How: the key is claimed with `INSERT … ON CONFLICT DO NOTHING` in its own committed transaction (so concurrent
+duplicates see it), then the payment insert and the stored response commit together in one transaction (a stored
+response exists if and only if the payment exists). Completion is fenced by a lock token, so an expired lock can
+never yield two payments. The request fingerprint is SHA-256 over canonical JSON.
+
+### Payment state machine
+
+One explicit table (`PaymentStateMachine`), exhaustively tested over all 12 × 11 (state, event) pairs.
+
+```mermaid
+stateDiagram-v2
+    [*] --> CREATED
+    CREATED --> THREEDS_PENDING: THREEDS_STARTED
+    CREATED --> AUTHORIZED: AUTH_APPROVED
+    CREATED --> DECLINED: AUTH_DECLINED
+    CREATED --> AUTH_UNKNOWN: AUTH_OUTCOME_UNKNOWN
+    THREEDS_PENDING --> AUTHORIZED: AUTH_APPROVED
+    THREEDS_PENDING --> DECLINED: AUTH_DECLINED
+    THREEDS_PENDING --> AUTH_UNKNOWN: AUTH_OUTCOME_UNKNOWN
+    AUTH_UNKNOWN --> AUTHORIZED: inquiry found auth
+    AUTH_UNKNOWN --> DECLINED: inquiry found none
+    AUTHORIZED --> CAPTURED
+    AUTHORIZED --> VOIDED
+    CAPTURED --> PARTIALLY_REFUNDED
+    CAPTURED --> REFUNDED
+    CAPTURED --> CHARGEBACK_OPEN
+    PARTIALLY_REFUNDED --> PARTIALLY_REFUNDED: another partial refund
+    PARTIALLY_REFUNDED --> REFUNDED
+    PARTIALLY_REFUNDED --> CHARGEBACK_OPEN
+    CHARGEBACK_OPEN --> CHARGEBACK_WON
+    CHARGEBACK_OPEN --> CHARGEBACK_LOST
+```
+
+Illegal moves return `409 ILLEGAL_STATE_TRANSITION` with `currentStatus` and `event`. There is no retry edge out of
+`AUTH_UNKNOWN`: only a status-inquiry result can leave it. Concurrent writers are stopped by optimistic locking
+(`UPDATE … WHERE version = :expected`, `409 CONCURRENT_MODIFICATION`).
+
+### Money and rounding
+
+`Money` is `long` minor units + ISO-4217 `Currency`; overflow throws, currencies never mix, no floating point
+anywhere (ArchUnit-enforced). Rates use an explicit `Rounding` (`HALF_UP`, `HALF_EVEN`, `DOWN`) in basis points.
+Splits use the largest-remainder method: parts always sum to the total, each part is within one kuruş of its exact
+share, ties go to the lower index, and negative totals mirror positive ones. Property tests check this over
+20,000 seeded random cases per property (`AllocationPropertyTest`).
+
+## Failure modes
+
+| # | Scenario | Test |
+|---|---|---|
+| F2 | Same Idempotency-Key, concurrent requests | `IdempotencyConcurrencyIntegrationTest.f2_duplicatesWhileRunningGet409_andReplayReturnsTheStoredResponse`, `…f2_trueRaceOfTwentyIdenticalRequestsCreatesExactlyOnePayment`, `IdempotencyLockFencingIntegrationTest` |
+
+The remaining scenarios (F1, F3–F12) are added with the phases that implement them.
+
 ## Repository layout
 
 ```
-platform/   paylab-contracts · paylab-web · paylab-test-support · paylab-arch-rules
+platform/   paylab-money · paylab-contracts · paylab-web · paylab-test-support · paylab-arch-rules
 services/   payment · vault · acquirer-sim · ledger · payout · recon · notification · admin-bff
 infra/      docker/ · postgres/ · prometheus/ · grafana/
 scripts/    compose-health.sh

@@ -6,6 +6,7 @@ import com.ssay.paylab.web.problem.BaseExceptionHandler;
 import com.ssay.paylab.web.problem.PaylabException;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -14,6 +15,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -61,6 +63,16 @@ class ProblemHandlingTest {
     }
 
     @Test
+    void headerAndBodyViolationsAreReportedTogether() throws Exception {
+        mvc.perform(post("/validated-with-header").header("X-Key", "bad key").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_FAILED"))
+                .andExpect(jsonPath("$.violations[0].field").value("X-Key"))
+                .andExpect(jsonPath("$.violations[1].field").value("name"));
+    }
+
+    @Test
     void frameworkErrorsAreProblemsToo() throws Exception {
         mvc.perform(post("/typed"))
                 .andExpect(status().isMethodNotAllowed())
@@ -83,6 +95,12 @@ class ProblemHandlingTest {
         @PostMapping("/validated")
         String validated(@Valid @RequestBody SampleBody body) {
             return body.name();
+        }
+
+        @PostMapping("/validated-with-header")
+        String validatedWithHeader(@RequestHeader("X-Key") @Pattern(regexp = "^[a-z]+$") String key,
+                                   @Valid @RequestBody SampleBody body) {
+            return key + body.name();
         }
     }
 
