@@ -36,6 +36,7 @@ jobs:
           org.owasp:dependency-check-maven:13.0.0:aggregate
           -DnvdApiKey="$NVD_API_KEY"
           -DfailBuildOnCVSS=7
+          -DsuppressionFile=dependency-check-suppressions.xml
           -Dformats=HTML,JSON
       - name: Upload report
         if: always()

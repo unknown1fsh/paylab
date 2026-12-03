@@ -40,3 +40,12 @@ Code changes this forced:
 - All guarantees from Phases 0 and 1 are re-proven by the same test suite on the new stack.
 - Later phases must use Boot 4 idioms (Jackson 3, modular starters); Spring Kafka, Spring Batch and
   Spring Security versions come from the Boot 4.2 BOM.
+
+## Follow-up: remaining test-scope finding
+
+After the migration the scan reports only httpclient5 5.5.1 (CVE-2026-71290, 9.1) and httpcore5 5.3.6
+(CVE-2026-54399, CVE-2026-54428, 7.5), shaded inside `docker-java-transport-zerodep` 3.7.1 that Testcontainers
+2.0.5 uses to reach the local Docker daemon in tests. Both are the latest releases and the code is shaded, so it
+cannot be overridden. It is test scope only and absent from every runtime image. With the owner's approval these
+three CVEs, for that jar only, are suppressed in `dependency-check-suppressions.xml` until 2027-03-01, when the
+gate fails again and the finding must be re-assessed. Any finding in a shipped dependency still fails the build.

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  OWASP dependency-check suppressions. Every entry is narrow (one jar, named CVEs) and expires:
+  after `until` the finding fails the build again and must be re-assessed.
+-->
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+
+  <!--
+    httpclient5 / httpcore5 shaded inside docker-java-transport-zerodep 3.7.1, pulled in by Testcontainers 2.0.5.
+    Test scope only: paylab-test-support is a <scope>test</scope> dependency of every service, and the runtime
+    images contain no docker-java, httpclient5, httpcore5 or testcontainers jar (checked 2026-12-03).
+    The client only talks to the local Docker daemon during tests. docker-java 3.7.1 and Testcontainers 2.0.5
+    are the latest releases and the libraries are shaded, so they cannot be overridden.
+    See docs/adr/0001-spring-boot-4.md.
+  -->
+  <suppress until="2027-03-01Z">
+    <notes>Test-only shaded httpclient5 in docker-java-transport-zerodep (Testcontainers); not shipped.</notes>
+    <filePath regex="true">.*docker-java-transport-zerodep-3\.7\.1\.jar.*</filePath>
+    <packageUrl regex="true">^pkg:maven/org\.apache\.httpcomponents\.client5/httpclient5@5\.5\.1$</packageUrl>
+    <cve>CVE-2026-71290</cve>
+  </suppress>
+  <suppress until="2027-03-01Z">
+    <notes>Test-only shaded httpcore5 in docker-java-transport-zerodep (Testcontainers); not shipped.</notes>
+    <filePath regex="true">.*docker-java-transport-zerodep-3\.7\.1\.jar.*</filePath>
+    <packageUrl regex="true">^pkg:maven/org\.apache\.httpcomponents\.core5/httpcore5@5\.3\.6$</packageUrl>
+    <cve>CVE-2026-54399</cve>
+    <cve>CVE-2026-54428</cve>
+  </suppress>
+</suppressions>
