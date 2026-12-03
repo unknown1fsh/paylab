@@ -15,14 +15,12 @@
   -->
   <suppress until="2027-03-01Z">
     <notes>Test-only shaded httpclient5 in docker-java-transport-zerodep (Testcontainers); not shipped.</notes>
-    <filePath regex="true">.*docker-java-transport-zerodep-3\.7\.1\.jar.*</filePath>
-    <packageUrl regex="true">^pkg:maven/org\.apache\.httpcomponents\.client5/httpclient5@5\.5\.1$</packageUrl>
+    <filePath regex="true">.*docker-java-transport-zerodep-3\.7\.1\.jar/META-INF/maven/org\.apache\.httpcomponents\.client5/httpclient5/pom\.xml$</filePath>
     <cve>CVE-2026-71290</cve>
   </suppress>
   <suppress until="2027-03-01Z">
     <notes>Test-only shaded httpcore5 in docker-java-transport-zerodep (Testcontainers); not shipped.</notes>
-    <filePath regex="true">.*docker-java-transport-zerodep-3\.7\.1\.jar.*</filePath>
-    <packageUrl regex="true">^pkg:maven/org\.apache\.httpcomponents\.core5/httpcore5@5\.3\.6$</packageUrl>
+    <filePath regex="true">.*docker-java-transport-zerodep-3\.7\.1\.jar/META-INF/maven/org\.apache\.httpcomponents\.core5/httpcore5/pom\.xml$</filePath>
     <cve>CVE-2026-54399</cve>
     <cve>CVE-2026-54428</cve>
   </suppress>
