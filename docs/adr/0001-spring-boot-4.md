@@ -43,7 +43,7 @@ Code changes this forced:
 
 ## Follow-up: remaining test-scope finding
 
-After the migration the scan reports only httpclient5 5.5.1 (CVE-2026-71290, 9.1) and httpcore5 5.3.6
+After the migration the scan reports only httpclient5 5.5.1 (CVE-2026-71290, 9.1) and httpcore5 / httpcore5-h2 5.3.6
 (CVE-2026-54399, CVE-2026-54428, 7.5), shaded inside `docker-java-transport-zerodep` 3.7.1 that Testcontainers
 2.0.5 uses to reach the local Docker daemon in tests. Both are the latest releases and the code is shaded, so it
 cannot be overridden. It is test scope only and absent from every runtime image. With the owner's approval these
